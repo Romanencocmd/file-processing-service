@@ -1,0 +1,47 @@
+{
+  "version": "2.0.0",
+  "tasks": [
+    {
+      "label": "Docker: start platform",
+      "type": "shell",
+      "command": "docker compose up --build",
+      "isBackground": true,
+      "problemMatcher": []
+    },
+    {
+      "label": "Docker: stop platform",
+      "type": "shell",
+      "command": "docker compose down",
+      "problemMatcher": []
+    },
+    {
+      "label": "Backend: create venv",
+      "type": "shell",
+      "command": "python -m venv .venv",
+      "options": { "cwd": "${workspaceFolder}\\backend" },
+      "problemMatcher": []
+    },
+    {
+      "label": "Backend: install",
+      "type": "shell",
+      "command": ".venv\\Scripts\\python.exe -m pip install -r requirements-dev.txt",
+      "options": { "cwd": "${workspaceFolder}\\backend" },
+      "dependsOn": "Backend: create venv",
+      "problemMatcher": []
+    },
+    {
+      "label": "Backend: lint",
+      "type": "shell",
+      "command": ".venv\\Scripts\\python.exe -m ruff check app tests",
+      "options": { "cwd": "${workspaceFolder}\\backend" },
+      "problemMatcher": []
+    },
+    {
+      "label": "Backend: test",
+      "type": "shell",
+      "command": ".venv\\Scripts\\python.exe -m pytest -q",
+      "options": { "cwd": "${workspaceFolder}\\backend" },
+      "problemMatcher": []
+    }
+  ]
+}

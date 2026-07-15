@@ -1,0 +1,120 @@
+name: fileflow
+
+x-app-environment: &app-environment
+  FILEFLOW_ENV: development
+  FILEFLOW_DATABASE_URL: postgresql+psycopg://${POSTGRES_USER:-fileflow}:${POSTGRES_PASSWORD:-dev-database-password}@postgres:5432/${POSTGRES_DB:-fileflow}
+  FILEFLOW_REDIS_URL: redis://:${REDIS_PASSWORD:-dev-redis-password}@redis:6379/0
+  FILEFLOW_JWT_SECRET: ${FILEFLOW_JWT_SECRET:-development-only-jwt-secret-change-me-now}
+  FILEFLOW_S3_ENDPOINT_URL: http://minio:9000
+  FILEFLOW_S3_PUBLIC_ENDPOINT_URL: ${FILEFLOW_S3_PUBLIC_ENDPOINT_URL:-http://127.0.0.1:9000}
+  FILEFLOW_S3_ACCESS_KEY: ${MINIO_ROOT_USER:-fileflow}
+  FILEFLOW_S3_SECRET_KEY: ${MINIO_ROOT_PASSWORD:-dev-minio-password}
+  FILEFLOW_S3_BUCKET: fileflow-private
+  FILEFLOW_CLAMAV_HOST: clamav
+  FILEFLOW_VIRUS_SCAN_ENABLED: "true"
+  FILEFLOW_CORS_ORIGINS: ${FILEFLOW_CORS_ORIGINS:-http://127.0.0.1:5173,http://localhost:5173}
+  FILEFLOW_ALLOWED_HOSTS: ${FILEFLOW_ALLOWED_HOSTS:-127.0.0.1,localhost,api}
+  FILEFLOW_MAX_UPLOAD_BYTES: ${FILEFLOW_MAX_UPLOAD_BYTES:-26214400}
+  FILEFLOW_DOWNLOAD_TTL_SECONDS: ${FILEFLOW_DOWNLOAD_TTL_SECONDS:-900}
+
+services:
+  api:
+    build:
+      context: ./backend
+    environment: *app-environment
+    command: python -m uvicorn app.main:app --host 0.0.0.0 --port 8002 --no-server-header
+    ports:
+      - "8002:8002"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      minio:
+        condition: service_healthy
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8002/health/live', timeout=3)"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 20s
+
+  worker:
+    build:
+      context: ./backend
+    environment: *app-environment
+    command: celery -A app.celery_app.celery_app worker --loglevel=INFO --concurrency=2
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      minio:
+        condition: service_healthy
+      clamav:
+        condition: service_healthy
+    restart: unless-stopped
+
+  postgres:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-fileflow}
+      POSTGRES_USER: ${POSTGRES_USER:-fileflow}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-dev-database-password}
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-fileflow} -d ${POSTGRES_DB:-fileflow}"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+    restart: unless-stopped
+
+  redis:
+    image: redis:8-alpine
+    command: ["redis-server", "--appendonly", "yes", "--requirepass", "${REDIS_PASSWORD:-dev-redis-password}"]
+    volumes:
+      - redis-data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "-a", "${REDIS_PASSWORD:-dev-redis-password}", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+    restart: unless-stopped
+
+  minio:
+    image: minio/minio:RELEASE.2025-09-07T16-13-09Z
+    command: server /data --console-address ":9001"
+    environment:
+      MINIO_ROOT_USER: ${MINIO_ROOT_USER:-fileflow}
+      MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD:-dev-minio-password}
+    ports:
+      - "9000:9000"
+      - "9001:9001"
+    volumes:
+      - minio-data:/data
+    healthcheck:
+      test: ["CMD", "mc", "ready", "local"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+    restart: unless-stopped
+
+  clamav:
+    image: clamav/clamav:stable
+    volumes:
+      - clamav-data:/var/lib/clamav
+    healthcheck:
+      test: ["CMD-SHELL", "clamdscan --ping 1"]
+      interval: 30s
+      timeout: 10s
+      retries: 20
+      start_period: 90s
+    restart: unless-stopped
+
+volumes:
+  postgres-data:
+  redis-data:
+  minio-data:
+  clamav-data:
