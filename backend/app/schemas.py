@@ -11,18 +11,38 @@ class StrictModel(BaseModel):
 
 class RegisterRequest(StrictModel):
     email: EmailStr
-    password: str = Field(min_length=12, max_length=128)
+    password: str = Field(min_length=8, max_length=128)
+    captcha_token: str = Field(min_length=1, max_length=2048)
 
 
 class LoginRequest(StrictModel):
     email: EmailStr
     password: str = Field(min_length=1, max_length=128)
+    captcha_token: str = Field(min_length=1, max_length=2048)
+
+
+class ResendVerificationRequest(StrictModel):
+    email: EmailStr
+    captcha_token: str = Field(min_length=1, max_length=2048)
+
+
+class VerifyEmailRequest(StrictModel):
+    token: str = Field(min_length=32, max_length=2048)
+
+
+class MessageResponse(StrictModel):
+    message: str
+
+
+class RegistrationResponse(MessageResponse):
+    email: EmailStr
 
 
 class UserResponse(BaseModel):
     model_config = ConfigDict(from_attributes=True)
     id: UUID
     email: EmailStr
+    email_verified_at: datetime | None
     created_at: datetime
 
 
@@ -41,6 +61,7 @@ class FileResponse(BaseModel):
     size_bytes: int
     checksum_sha256: str
     processing_kind: str
+    target_format: str
     status: str
     progress: int
     virus_scan_status: str

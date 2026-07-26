@@ -1,30 +1,56 @@
 name: fileflow
 
 x-app-environment: &app-environment
-  FILEFLOW_ENV: development
+  FILEFLOW_ENV: ${FILEFLOW_ENV:-development}
   FILEFLOW_DATABASE_URL: postgresql+psycopg://${POSTGRES_USER:-fileflow}:${POSTGRES_PASSWORD:-dev-database-password}@postgres:5432/${POSTGRES_DB:-fileflow}
   FILEFLOW_REDIS_URL: redis://:${REDIS_PASSWORD:-dev-redis-password}@redis:6379/0
   FILEFLOW_JWT_SECRET: ${FILEFLOW_JWT_SECRET:-development-only-jwt-secret-change-me-now}
+  FILEFLOW_JWT_TTL_MINUTES: ${FILEFLOW_JWT_TTL_MINUTES:-30}
+  FILEFLOW_FRONTEND_URL: ${FILEFLOW_FRONTEND_URL:-http://127.0.0.1:5173}
+  FILEFLOW_EMAIL_VERIFICATION_TTL_MINUTES: ${FILEFLOW_EMAIL_VERIFICATION_TTL_MINUTES:-30}
+  FILEFLOW_SMTP_HOST: ${FILEFLOW_SMTP_HOST:-mailpit}
+  FILEFLOW_SMTP_PORT: ${FILEFLOW_SMTP_PORT:-1025}
+  FILEFLOW_SMTP_USERNAME: ${FILEFLOW_SMTP_USERNAME:-}
+  FILEFLOW_SMTP_PASSWORD: ${FILEFLOW_SMTP_PASSWORD:-}
+  FILEFLOW_SMTP_SECURITY: ${FILEFLOW_SMTP_SECURITY:-none}
+  FILEFLOW_SMTP_FROM_EMAIL: ${FILEFLOW_SMTP_FROM_EMAIL:-no-reply@example.com}
+  FILEFLOW_TURNSTILE_SECRET_KEY: ${FILEFLOW_TURNSTILE_SECRET_KEY:-1x0000000000000000000000000000000AA}
+  FILEFLOW_TURNSTILE_EXPECTED_HOSTNAME: ${FILEFLOW_TURNSTILE_EXPECTED_HOSTNAME:-}
   FILEFLOW_S3_ENDPOINT_URL: http://minio:9000
   FILEFLOW_S3_PUBLIC_ENDPOINT_URL: ${FILEFLOW_S3_PUBLIC_ENDPOINT_URL:-http://127.0.0.1:9000}
   FILEFLOW_S3_ACCESS_KEY: ${MINIO_ROOT_USER:-fileflow}
   FILEFLOW_S3_SECRET_KEY: ${MINIO_ROOT_PASSWORD:-dev-minio-password}
   FILEFLOW_S3_BUCKET: fileflow-private
   FILEFLOW_CLAMAV_HOST: clamav
-  FILEFLOW_VIRUS_SCAN_ENABLED: "true"
+  FILEFLOW_VIRUS_SCAN_ENABLED: ${FILEFLOW_VIRUS_SCAN_ENABLED:-true}
   FILEFLOW_CORS_ORIGINS: ${FILEFLOW_CORS_ORIGINS:-http://127.0.0.1:5173,http://localhost:5173}
   FILEFLOW_ALLOWED_HOSTS: ${FILEFLOW_ALLOWED_HOSTS:-127.0.0.1,localhost,api}
   FILEFLOW_MAX_UPLOAD_BYTES: ${FILEFLOW_MAX_UPLOAD_BYTES:-26214400}
   FILEFLOW_DOWNLOAD_TTL_SECONDS: ${FILEFLOW_DOWNLOAD_TTL_SECONDS:-900}
+  FILEFLOW_AUTO_CREATE_SCHEMA: ${FILEFLOW_AUTO_CREATE_SCHEMA:-true}
 
 services:
+  frontend:
+    build:
+      context: ./frontend
+      args:
+        VITE_TURNSTILE_SITE_KEY: ${VITE_TURNSTILE_SITE_KEY:-1x00000000000000000000AA}
+    ports:
+      - "127.0.0.1:5173:80"
+    depends_on:
+      api:
+        condition: service_healthy
+    restart: unless-stopped
+    security_opt:
+      - no-new-privileges:true
+
   api:
     build:
       context: ./backend
     environment: *app-environment
     command: python -m uvicorn app.main:app --host 0.0.0.0 --port 8002 --no-server-header
     ports:
-      - "8002:8002"
+      - "127.0.0.1:8002:8002"
     depends_on:
       postgres:
         condition: service_healthy
@@ -32,7 +58,17 @@ services:
         condition: service_healthy
       minio:
         condition: service_healthy
+      mailpit:
+        condition: service_started
     restart: unless-stopped
+    read_only: true
+    tmpfs:
+      - /tmp:size=128m,mode=1777
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    pids_limit: 128
     healthcheck:
       test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8002/health/live', timeout=3)"]
       interval: 15s
@@ -55,6 +91,14 @@ services:
       clamav:
         condition: service_healthy
     restart: unless-stopped
+    read_only: true
+    tmpfs:
+      - /tmp:size=512m,mode=1777
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    pids_limit: 256
 
   postgres:
     image: postgres:17-alpine
@@ -90,8 +134,8 @@ services:
       MINIO_ROOT_USER: ${MINIO_ROOT_USER:-fileflow}
       MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD:-dev-minio-password}
     ports:
-      - "9000:9000"
-      - "9001:9001"
+      - "127.0.0.1:9000:9000"
+      - "127.0.0.1:9001:9001"
     volumes:
       - minio-data:/data
     healthcheck:
@@ -112,6 +156,14 @@ services:
       retries: 20
       start_period: 90s
     restart: unless-stopped
+
+  mailpit:
+    image: axllent/mailpit:v1.30.0
+    ports:
+      - "127.0.0.1:8025:8025"
+    restart: unless-stopped
+    security_opt:
+      - no-new-privileges:true
 
 volumes:
   postgres-data:

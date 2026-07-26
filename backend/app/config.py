@@ -1,7 +1,7 @@
 from functools import lru_cache
 from typing import Literal
 
-from pydantic import field_validator, model_validator
+from pydantic import EmailStr, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -24,6 +24,20 @@ class Settings(BaseSettings):
     jwt_issuer: str = "fileflow-api"
     jwt_audience: str = "fileflow-client"
     jwt_ttl_minutes: int = 30
+
+    frontend_url: str = "http://127.0.0.1:5173"
+    email_verification_ttl_minutes: int = 30
+    smtp_host: str | None = None
+    smtp_port: int = 1025
+    smtp_username: str | None = None
+    smtp_password: str | None = None
+    smtp_security: Literal["none", "starttls", "tls"] = "none"
+    smtp_from_email: EmailStr = "no-reply@example.com"
+    smtp_timeout_seconds: int = 10
+
+    turnstile_secret_key: str = "1x0000000000000000000000000000000AA"
+    turnstile_expected_hostname: str | None = None
+    turnstile_timeout_seconds: int = 5
 
     s3_endpoint_url: str | None = "http://127.0.0.1:9000"
     s3_public_endpoint_url: str | None = "http://127.0.0.1:9000"
@@ -49,6 +63,41 @@ class Settings(BaseSettings):
             raise ValueError("max_upload_bytes must be between 1 byte and 250 MiB")
         return value
 
+    @field_validator("jwt_ttl_minutes")
+    @classmethod
+    def validate_jwt_ttl(cls, value: int) -> int:
+        if value < 5 or value > 24 * 60:
+            raise ValueError("jwt_ttl_minutes must be between 5 and 1440")
+        return value
+
+    @field_validator("download_ttl_seconds")
+    @classmethod
+    def validate_download_ttl(cls, value: int) -> int:
+        if value < 60 or value > 60 * 60:
+            raise ValueError("download_ttl_seconds must be between 60 and 3600")
+        return value
+
+    @field_validator("email_verification_ttl_minutes")
+    @classmethod
+    def validate_email_verification_ttl(cls, value: int) -> int:
+        if value < 10 or value > 24 * 60:
+            raise ValueError("email_verification_ttl_minutes must be between 10 and 1440")
+        return value
+
+    @field_validator("smtp_port")
+    @classmethod
+    def validate_smtp_port(cls, value: int) -> int:
+        if value < 1 or value > 65535:
+            raise ValueError("smtp_port must be between 1 and 65535")
+        return value
+
+    @field_validator("smtp_timeout_seconds", "turnstile_timeout_seconds")
+    @classmethod
+    def validate_service_timeout(cls, value: int) -> int:
+        if value < 1 or value > 30:
+            raise ValueError("service timeouts must be between 1 and 30 seconds")
+        return value
+
     @model_validator(mode="after")
     def validate_production_secrets(self) -> "Settings":
         if self.env in {"staging", "production"}:
@@ -56,6 +105,24 @@ class Settings(BaseSettings):
                 raise ValueError("FILEFLOW_JWT_SECRET must be a unique secret with at least 32 bytes")
             if self.s3_secret_key in {"dev-minio-password", "replace-with-a-strong-minio-password"}:
                 raise ValueError("FILEFLOW_S3_SECRET_KEY cannot use a development value")
+            if self.auto_create_schema:
+                raise ValueError("FILEFLOW_AUTO_CREATE_SCHEMA must be disabled")
+            if not self.virus_scan_enabled:
+                raise ValueError("FILEFLOW_VIRUS_SCAN_ENABLED must be enabled")
+            if "*" in self.allowed_host_list or "*" in self.cors_origin_list:
+                raise ValueError("Wildcard hosts and CORS origins are not allowed")
+            if any(not origin.startswith("https://") for origin in self.cors_origin_list):
+                raise ValueError("Production CORS origins must use HTTPS")
+            if not self.frontend_url.startswith("https://"):
+                raise ValueError("FILEFLOW_FRONTEND_URL must use HTTPS")
+            if not self.smtp_host or self.smtp_security == "none":
+                raise ValueError("Production SMTP must use an encrypted connection")
+            if not self.smtp_username or not self.smtp_password:
+                raise ValueError("Production SMTP credentials are required")
+            if self.turnstile_secret_key.startswith(("1x000000", "2x000000", "3x000000")):
+                raise ValueError("Production cannot use a Turnstile test secret")
+            if not self.turnstile_expected_hostname:
+                raise ValueError("FILEFLOW_TURNSTILE_EXPECTED_HOSTNAME is required")
         return self
 
     @property

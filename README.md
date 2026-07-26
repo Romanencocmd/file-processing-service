@@ -1,29 +1,40 @@
 # FileFlow — asynchronous file processing service
 
-FileFlow is a cloud-oriented FastAPI service for securely uploading images, PDFs, and CSV files, processing them outside the web request, tracking progress, and returning private expiring download links.
+[![Verify](https://github.com/Romanencocmd/file-processing-service/actions/workflows/ci.yml/badge.svg)](https://github.com/Romanencocmd/file-processing-service/actions/workflows/ci.yml)
+
+FileFlow is a cloud-oriented FastAPI service for securely uploading images, documents, spreadsheets, PDFs, and structured data, processing them outside the web request, tracking progress, and returning private expiring download links.
 
 ## Implemented features
 
-- JWT registration and login with Argon2id password hashing
+- Email-verified registration and JWT login with Argon2id password hashing
+- Cloudflare Turnstile CAPTCHA with mandatory server-side token validation
+- Single-use, SHA-256-hashed email verification tokens with expiry and secure resend
 - Per-user file and notification isolation
 - Size-limited multipart uploads with SHA-256 checksums
+- File-extension and content-signature matching before object storage
+- Redis-backed authentication, upload, retry, download, and delete rate limits
 - Private MinIO or AWS S3-compatible object storage
 - Redis-backed Celery task queue and result backend
 - PostgreSQL metadata, progress, status, result metadata, and notifications
 - Optional ClamAV network scanning before processing or download
-- Image validation, EXIF normalization, resizing, and WebP conversion
-- Strict CSV validation, UTF-8 normalization, row limits, and formula-cell warnings
-- PDF signature validation, page limits, metadata inspection, and PDF report generation
+- Image validation, EXIF normalization, resizing, and WebP, PNG, JPEG, GIF, BMP, TIFF, or PDF conversion
+- Strict CSV, JSON, and XLSX validation with row limits, formula neutralization, and cross-format conversion
+- PDF signature validation, page limits, metadata inspection, PDF report generation, and TXT or DOCX extraction
+- UTF-8 TXT and Markdown conversion to normalized text, PDF, or DOCX
+- DOCX validation and conversion to TXT, PDF, or a normalized DOCX
+- ZIP-bomb, encrypted-file, macro, entry-count, and expanded-size checks for Office documents
 - Retry, delete, status filtering, pagination, and processed/original download endpoints
 - Short-lived presigned URLs and security response headers
-- Docker Compose health checks and non-root API/worker containers
+- Docker Compose health checks, loopback-only published ports, read-only API/worker filesystems, and dropped Linux capabilities
 - Automated processor, token, password, and ownership-isolation tests
+- Responsive React and JavaScript workspace for authentication, uploads, live progress, downloads, and notifications
 
 ## Architecture
 
 ```mermaid
 flowchart LR
-    Client["API client"] -->|"JWT + multipart upload"| API["FastAPI"]
+    Client["React workspace"] -->|"CAPTCHA, JWT, multipart upload"| API["FastAPI"]
+    API -->|"verification email"| Mail["SMTP provider / Mailpit"]
     API -->|"metadata"| DB[("PostgreSQL")]
     API -->|"private object"| S3[("MinIO / S3")]
     API -->|"task ID"| Redis[("Redis")]
@@ -47,9 +58,15 @@ backend/
     storage.py        S3-compatible private storage and presigned downloads
     celery_app.py     Durable worker configuration
     tasks.py          Asynchronous scan/transform/notify workflow
-    processing/       Image, PDF, and CSV processors
+    processing/       Image, PDF, Office, text, and structured-data processors
   tests/              Processor, security, and isolation tests
-docker-compose.yml    API, worker, PostgreSQL, Redis, MinIO, and ClamAV
+frontend/
+  src/
+    components/       Authentication, upload, files, notifications, and dialogs
+    api/client.js      Error handling and authenticated API requests
+    App.jsx            Session and workspace orchestration
+  Dockerfile           Vite production build served through Nginx
+docker-compose.yml    UI, API, worker, PostgreSQL, Redis, MinIO, ClamAV, and Mailpit
 ```
 
 ## Start with Docker Compose
@@ -70,12 +87,16 @@ Services:
 
 | Service | Address |
 | --- | --- |
+| React workspace | `http://127.0.0.1:5173` |
 | API | `http://127.0.0.1:8002` |
 | Swagger UI | `http://127.0.0.1:8002/docs` |
+| Development email inbox | `http://127.0.0.1:8025` |
 | MinIO S3 API | `http://127.0.0.1:9000` |
 | MinIO console | `http://127.0.0.1:9001` |
 
 PostgreSQL and Redis are intentionally not exposed to the host.
+
+The frontend container serves the production Vite build and proxies `/api` to FastAPI, so browser credentials are not sent to a cross-origin API. JWT access tokens are issued only after email verification, kept in `sessionStorage`, and removed when the browser session ends or the token expires. Local verification messages appear in Mailpit.
 
 Stop the platform without deleting data:
 
@@ -89,17 +110,34 @@ To explicitly delete local development volumes:
 docker compose down --volumes
 ```
 
-## API workflow
+## Frontend development
 
-### 1. Register
+The interface uses React 19, JavaScript, Vite, and Lucide icons. To run it with hot module replacement while the backend Compose services are available:
 
 ```powershell
-$account = Invoke-RestMethod -Method Post `
-  -Uri http://127.0.0.1:8002/api/v1/auth/register `
-  -ContentType application/json `
-  -Body '{"email":"developer@example.com","password":"CloudFiles!2026"}'
-$token = $account.access_token
+cd frontend
+npm install
+npm run dev
 ```
+
+Vite serves `http://127.0.0.1:5173` and proxies API requests to `http://127.0.0.1:8002`. Quality checks are:
+
+```powershell
+npm run lint
+npm run build
+```
+
+## API workflow
+
+### 1. Register and verify
+
+The normal development workflow is:
+
+1. Open the React workspace
+2. Complete the Turnstile check and create an account
+3. Open Mailpit at `http://127.0.0.1:8025`
+4. Follow the single-use verification link
+5. Sign in to receive a JWT
 
 ### 2. Upload
 
@@ -110,8 +148,23 @@ $headers = @{ Authorization = "Bearer $token" }
 $upload = Invoke-RestMethod -Method Post `
   -Uri http://127.0.0.1:8002/api/v1/files `
   -Headers $headers `
-  -Form @{ file = Get-Item .\example.csv }
+  -Form @{
+    file = Get-Item .\example.csv
+    target_format = "json"
+  }
 ```
+
+Conversion targets are allowlisted by source type:
+
+| Source | Available outputs |
+| --- | --- |
+| JPEG, PNG, WebP, GIF, BMP, TIFF | WebP, PNG, JPEG, GIF, BMP, TIFF, PDF |
+| PDF | PDF validation report, TXT, DOCX |
+| CSV | Normalized CSV, JSON, XLSX |
+| JSON objects | Normalized JSON, CSV, XLSX, TXT |
+| XLSX | Normalized XLSX, CSV, JSON |
+| TXT, Markdown | Normalized TXT, PDF, DOCX |
+| DOCX | TXT, PDF, normalized DOCX |
 
 ### 3. Poll progress
 
@@ -137,10 +190,12 @@ The default link expires after 15 minutes. Set `FILEFLOW_S3_PUBLIC_ENDPOINT_URL`
 
 | Method | Route | Purpose |
 | --- | --- | --- |
-| `POST` | `/api/v1/auth/register` | Create an account and receive a JWT |
-| `POST` | `/api/v1/auth/login` | Authenticate |
+| `POST` | `/api/v1/auth/register` | Create an unverified account and send a verification email |
+| `POST` | `/api/v1/auth/verify-email` | Redeem a single-use email verification token |
+| `POST` | `/api/v1/auth/resend-verification` | Rotate and resend a verification token |
+| `POST` | `/api/v1/auth/login` | Validate CAPTCHA and issue a JWT to a verified user |
 | `GET` | `/api/v1/auth/me` | Read the current account |
-| `POST` | `/api/v1/files` | Upload and queue a file |
+| `POST` | `/api/v1/files` | Upload and queue a file with a validated conversion target |
 | `GET` | `/api/v1/files` | List owned files with filtering and pagination |
 | `GET` | `/api/v1/files/{id}` | Read progress and result metadata |
 | `POST` | `/api/v1/files/{id}/retry` | Retry a safe failed file |
@@ -170,8 +225,16 @@ python -m pytest -q
 - Database lookups scope every file and notification by the current user and return `404` across user boundaries.
 - Object keys contain generated UUIDs under a server-selected user prefix; filenames cannot choose storage paths.
 - Files remain private, and downloads are blocked until scanning is clean or explicitly disabled.
-- Image, PDF, and CSV parsers enforce format-specific limits to reduce decompression, page-count, row-count, and oversized-cell abuse.
+- Image, PDF, Office, text, and structured-data parsers enforce format-specific limits to reduce decompression, archive-expansion, page-count, row-count, and oversized-cell abuse.
+- CSV and XLSX exports neutralize formula-prefixed cells, and Office inputs reject encrypted or macro-enabled archives.
+- Conversion routes use explicit source/target allowlists; uploaded extensions cannot invoke arbitrary system converters.
+- Authentication and sensitive file actions use Redis-backed fixed-window rate limits and fail closed if the rate-limit service is unavailable.
+- Registration, login, and verification resends require a server-validated Cloudflare Turnstile token; client-only CAPTCHA results are never trusted.
+- Verification tokens are random, stored only as SHA-256 hashes, expire after 30 minutes by default, rotate on resend, and are single-use.
+- Unverified accounts cannot receive JWT access tokens, and successful resend responses do not confirm whether an account exists.
 - JWT decoding pins `HS256` and requires issuer, audience, subject, timestamps, token ID, and token type.
+- JWT sessions expire in the browser at the signed expiry time, and Argon2 hashes are upgraded automatically when hashing parameters change.
+- Production startup rejects wildcard hosts/origins, insecure CORS origins, disabled virus scanning, automatic schema creation, and development secrets.
 - Secrets are environment-only. `.env`, local databases, caches, and logs are ignored by Git.
 
 ## Production checklist
@@ -179,6 +242,8 @@ python -m pytest -q
 This is a strong learning project and deployable foundation, not a claim of complete security. Before processing real customer files:
 
 - Replace automatic schema creation with Alembic migrations and test rollbacks.
+- Configure a real authenticated SMTP provider, encrypted SMTP transport, SPF, DKIM, and DMARC.
+- Create production Turnstile keys, restrict the widget to the production hostname, and keep the secret only in the backend secret manager.
 - Use AWS IAM roles or workload identity instead of long-lived S3 keys.
 - Use separate upload quarantine and clean buckets, object retention rules, encryption with managed keys, and lifecycle cleanup.
 - Put the API behind TLS, a WAF, strict host/origin rules, request-rate limits, and centralized authentication throttling.

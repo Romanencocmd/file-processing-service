@@ -1,6 +1,6 @@
 # Security policy
 
-Do not report vulnerabilities in public issues. Use a private GitHub security advisory and include reproduction steps, the affected endpoint or worker stage, and the possible data exposure.
+Do not report vulnerabilities in public issues. Use a [private GitHub security advisory](https://github.com/Romanencocmd/file-processing-service/security/advisories/new) and include reproduction steps, the affected endpoint or worker stage, and the possible data exposure.
 
 Never include real files, access tokens, database passwords, MinIO credentials, or presigned URLs in a report.
 

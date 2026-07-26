@@ -1,5 +1,6 @@
 .env
 .venv/
+node_modules/
 **/__pycache__/
 *.py[cod]
 .pytest_cache/
@@ -10,6 +11,7 @@ htmlcov/
 *.sqlite*
 tmp/
 dist/
+.vite/
 *.log
 .DS_Store
 Thumbs.db

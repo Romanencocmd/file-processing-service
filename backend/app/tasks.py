@@ -49,6 +49,7 @@ def process_file_task(self, file_id: str) -> dict:
             "object_key": asset.object_key,
             "owner_id": asset.owner_id,
             "kind": asset.processing_kind,
+            "target_format": asset.target_format,
             "original_name": asset.original_name,
         }
         db.commit()
@@ -63,7 +64,13 @@ def process_file_task(self, file_id: str) -> dict:
             scan_status = scan_file(source)
             _update(file_id, virus_scan_status=scan_status, progress=40)
 
-            artifact = process_file(snapshot["kind"], source, workdir, snapshot["original_name"])
+            artifact = process_file(
+                snapshot["kind"],
+                source,
+                workdir,
+                snapshot["original_name"],
+                snapshot["target_format"],
+            )
             _update(file_id, progress=80)
 
             result_key = f"users/{snapshot['owner_id']}/processed/{file_id}/{artifact.filename}"
@@ -79,7 +86,12 @@ def process_file_task(self, file_id: str) -> dict:
                 error_message=None,
                 completed_at=datetime.now(UTC),
             )
-        _notify(file_id, "success", f"Processing finished for {snapshot['original_name']}")
+        _notify(
+            file_id,
+            "success",
+            f"Conversion to {artifact.metadata['target_format'].upper()} "
+            f"finished for {snapshot['original_name']}",
+        )
         return {"status": "completed", "file_id": file_id}
     except VirusDetectedError as exc:
         try:
@@ -114,7 +126,7 @@ def process_file_task(self, file_id: str) -> dict:
             file_id,
             status="failed",
             progress=100,
-            error_message="Processing failed unexpectedly. Retry later or contact support.",
+            error_message="Processing failed unexpectedly, retry later or contact support",
             completed_at=datetime.now(UTC),
         )
         _notify(file_id, "error", f"Processing failed unexpectedly for {snapshot['original_name']}")

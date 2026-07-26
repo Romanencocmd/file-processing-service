@@ -23,8 +23,8 @@ class TokenError(ValueError):
 
 
 def validate_password(password: str) -> None:
-    if len(password) < 12:
-        raise ValueError("Password must contain at least 12 characters")
+    if len(password) < 8:
+        raise ValueError("Password must contain at least 8 characters")
     if len(password) > 128:
         raise ValueError("Password must contain at most 128 characters")
     missing = [label for pattern, label in PASSWORD_RULES if not pattern.search(password)]
@@ -41,6 +41,13 @@ def verify_password(password: str, password_hash: str) -> bool:
     try:
         return PASSWORD_HASHER.verify(password_hash, password)
     except (VerifyMismatchError, InvalidHashError):
+        return False
+
+
+def password_needs_rehash(password_hash: str) -> bool:
+    try:
+        return PASSWORD_HASHER.check_needs_rehash(password_hash)
+    except InvalidHashError:
         return False
 
 

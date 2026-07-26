@@ -16,7 +16,13 @@ class ObjectStorage:
             "aws_access_key_id": settings.s3_access_key,
             "aws_secret_access_key": settings.s3_secret_key,
             "region_name": settings.s3_region,
-            "config": Config(signature_version="s3v4", s3={"addressing_style": "path"}),
+            "config": Config(
+                signature_version="s3v4",
+                s3={"addressing_style": "path"},
+                connect_timeout=3,
+                read_timeout=30,
+                retries={"max_attempts": 3, "mode": "standard"},
+            ),
         }
         self.client = boto3.client(endpoint_url=settings.s3_endpoint_url or None, **common)
         self.public_client = boto3.client(
@@ -42,7 +48,7 @@ class ObjectStorage:
             source,
             self.bucket,
             object_key,
-            ExtraArgs={"ContentType": content_type},
+            ExtraArgs={"ContentType": content_type, "CacheControl": "private, no-store"},
         )
 
     def upload_path(self, path: Path, object_key: str, content_type: str) -> None:
@@ -50,7 +56,7 @@ class ObjectStorage:
             str(path),
             self.bucket,
             object_key,
-            ExtraArgs={"ContentType": content_type},
+            ExtraArgs={"ContentType": content_type, "CacheControl": "private, no-store"},
         )
 
     def download_path(self, object_key: str, path: Path) -> None:

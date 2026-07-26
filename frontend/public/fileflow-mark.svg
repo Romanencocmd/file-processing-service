@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" role="img" aria-label="FileFlow">
+  <rect width="64" height="64" rx="16" fill="#111614"/>
+  <path d="M18 19.5A5.5 5.5 0 0 1 23.5 14h17A5.5 5.5 0 0 1 46 19.5v5H18v-5Z" fill="#74c991"/>
+  <path d="M18 29h28v15.5a5.5 5.5 0 0 1-5.5 5.5h-17a5.5 5.5 0 0 1-5.5-5.5V29Z" fill="#dce7df"/>
+  <path d="m27 36 5 5 5-5" fill="none" stroke="#111614" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
+</svg>
